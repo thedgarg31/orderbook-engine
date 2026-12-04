@@ -48,3 +48,23 @@ if(OB_BUILD_TESTS)
   gtest_discover_tests(unit_tests)
 endif()
 
+# --- Benchmarks ------------------------------------------------------------
+if(OB_BUILD_BENCHMARKS)
+  FetchContent_Declare(
+    benchmark
+    URL https://github.com/google/benchmark/archive/refs/tags/v1.9.1.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+  set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+  set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+  set(BENCHMARK_ENABLE_GTEST_TESTS OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(benchmark)
+
+  add_executable(bench_orderbook bench/bench_order_book.cpp)
+  target_link_libraries(bench_orderbook PRIVATE orderbook benchmark::benchmark)
+
+  add_executable(latency_harness bench/latency_harness.cpp)
+  target_link_libraries(latency_harness PRIVATE orderbook)
+  target_compile_options(latency_harness PRIVATE ${OB_WARNINGS})
+endif()
+
