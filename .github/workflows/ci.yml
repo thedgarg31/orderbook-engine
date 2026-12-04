@@ -24,6 +24,9 @@ jobs:
       - name: Replay sample CSV
         run: ./build/replay data/sample.csv --quiet
 
+      - name: Runner info
+        run: lscpu | grep -E 'Model name|^CPU\(s\)|L1d|L2|L3' | tee runner.txt; g++ --version | head -1
+
       - name: Throughput benchmark (short)
         run: |
           ./build/bench_orderbook --benchmark_min_time=0.2s | tee bench.txt
@@ -37,7 +40,7 @@ jobs:
           {
             echo "## Runner"
             echo '```'
-            lscpu | grep -E 'Model name|^CPU\(s\)|L1d|L2|L3'
+            cat runner.txt
             echo '```'
             echo "## Throughput"
             echo '```'
