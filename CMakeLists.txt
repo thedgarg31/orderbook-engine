@@ -26,3 +26,25 @@ target_compile_options(orderbook PRIVATE ${OB_WARNINGS})
 
 include(FetchContent)
 
+# --- Tests -----------------------------------------------------------------
+if(OB_BUILD_TESTS)
+  FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(googletest)
+
+  enable_testing()
+  add_executable(unit_tests
+    tests/test_object_pool.cpp
+    tests/test_order_id_map.cpp
+    tests/test_order_book.cpp
+    tests/test_randomized.cpp)
+  target_link_libraries(unit_tests PRIVATE orderbook GTest::gtest_main)
+  target_compile_options(unit_tests PRIVATE ${OB_WARNINGS})
+  include(GoogleTest)
+  gtest_discover_tests(unit_tests)
+endif()
+
