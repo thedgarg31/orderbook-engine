@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test-bench:
+    name: Release build, tests, benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Replay sample CSV
+        run: ./build/replay data/sample.csv --quiet
+
+      - name: Throughput benchmark (short)
+        run: |
+          ./build/bench_orderbook --benchmark_min_time=0.2s | tee bench.txt
+
+      - name: Latency harness
+        run: |
+          ./build/latency_harness 1000000 | tee latency.txt
+
+      - name: Write job summary
+        run: |
+          {
+            echo "## Runner"
+            echo '```'
+            lscpu | grep -E 'Model name|^CPU\(s\)|L1d|L2|L3'
+            echo '```'
+            echo "## Throughput"
+            echo '```'
+            cat bench.txt
+            echo '```'
+            echo "## Latency"
+            cat latency.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sanitizers:
+    name: Debug tests with ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DOB_BUILD_BENCHMARKS=OFF
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
