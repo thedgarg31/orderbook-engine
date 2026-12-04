@@ -68,3 +68,9 @@ if(OB_BUILD_BENCHMARKS)
   target_compile_options(latency_harness PRIVATE ${OB_WARNINGS})
 endif()
 
+# --- Tools -----------------------------------------------------------------
+if(OB_BUILD_TOOLS)
+  add_executable(replay tools/replay.cpp)
+  target_link_libraries(replay PRIVATE orderbook)
+  target_compile_options(replay PRIVATE ${OB_WARNINGS})
+endif()

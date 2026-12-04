@@ -1,0 +1,24 @@
+# A small session: build a book, trade through it, cancel and modify.
+# Format: A,id,side,price,qty[,tif] | M,id,side,qty | C,id | R,id,price,qty
+A,1,S,10050,100
+A,2,S,10050,50
+A,3,S,10075,200
+A,4,S,10100,300
+A,5,B,10000,150
+A,6,B,9975,100
+A,7,B,9950,250
+# Aggressive buy: fills order 1 fully and 20 of order 2 at 10050
+A,8,B,10050,120
+# Market sell sweeps the top two bid levels
+M,9,S,200
+# IOC buy for more than is available up to 10075: remainder is cancelled
+A,10,B,10075,500,IOC
+# FOK that cannot be fully filled: nothing trades
+A,11,S,9950,1000,FOK
+# Reduce size in place (keeps priority), then reprice (loses priority)
+R,4,10100,150
+R,7,9960,250
+C,6
+# Errors are reported, not fatal
+C,999
+A,12,B,10000,0
