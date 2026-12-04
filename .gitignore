@@ -1,0 +1,20 @@
+# Build output
+build/
+build-*/
+cmake-build-*/
+out/
+
+# IDEs
+.vscode/
+.idea/
+.vs/
+*.swp
+compile_commands.json
+
+# Binaries and objects
+*.o
+*.obj
+*.exe
+*.a
+*.lib
+*.pdb
