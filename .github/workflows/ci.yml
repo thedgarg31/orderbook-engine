@@ -35,6 +35,10 @@ jobs:
         run: |
           ./build/latency_harness 1000000 | tee latency.txt
 
+      - name: Threads benchmark (false sharing, SPSC queue, pipeline, branches)
+        run: |
+          ./build/bench_threads | tee threads.txt
+
       - name: Write job summary
         run: |
           {
@@ -48,6 +52,8 @@ jobs:
             echo '```'
             echo "## Latency"
             cat latency.txt
+            echo "## Threads and hardware effects"
+            cat threads.txt
           } >> "$GITHUB_STEP_SUMMARY"
 
   sanitizers:
@@ -67,3 +73,21 @@ jobs:
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
+
+  thread-sanitizer:
+    name: SPSC queue tests with ThreadSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DOB_BUILD_BENCHMARKS=OFF -DOB_BUILD_TOOLS=OFF
+          -DCMAKE_CXX_FLAGS="-fsanitize=thread -O1 -g"
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: SPSC tests under TSan
+        run: ./build/unit_tests --gtest_filter='SpscQueue.*'
