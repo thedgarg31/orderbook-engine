@@ -139,9 +139,37 @@ Each sample wraps one call in two `steady_clock::now()` reads, which cost about 
 
 For comparison, `BM_MixedFlow/1000000` ran at 8.9 M ops/s on my laptop (Intel i5-13500H, Windows 11, Clang via Zig 0.17). Windows' clock resolution is 100 ns, so I don't quote laptop latency percentiles.
 
+## Lock-free SPSC queue and hardware effects
+
+[`include/ob/spsc_queue.hpp`](include/ob/spsc_queue.hpp) is a single-producer / single-consumer ring buffer for putting a feed (gateway) thread in front of the matching thread:
+
+- Power-of-two capacity, so the slot index is `counter & mask`.
+- `tail_` is written only by the producer and `head_` only by the consumer. The data is published with a **release** store and read after an **acquire** load, so the consumer always sees a fully written slot.
+- `head_` and `tail_` sit on separate 64-byte cache lines, and each side keeps a cached copy of the other side's index. The shared atomic is re-read only when the queue looks full or empty.
+- Works with move-only types (`std::unique_ptr`) through a forwarding-reference `tryPush(U&&)`.
+- Tests: FIFO order, full/empty, wrap-around, move-only types and a 2M-message two-thread stress test. CI runs them under **ThreadSanitizer** as well as ASan/UBSan.
+
+[`bench/bench_threads.cpp`](bench/bench_threads.cpp) measures four hardware effects (median of 5 runs each). CI numbers are from [run 49319388940](https://github.com/thedgarg31/orderbook-engine/actions/runs/49319388940) (4 vCPU GitHub runner, GCC). Laptop numbers are from an Intel i5-13500H (Windows 11, Clang via Zig, `-O3`).
+
+| Effect | What is compared | CI runner | Laptop |
+|---|---|---:|---:|
+| **False sharing** | Two threads each incrementing their *own* atomic counter: same cache line vs separate lines | **11.4x slower** on the same line (27.5 vs 2.4 ns per increment) | **4.9x slower** (19.3 vs 3.9 ns) |
+| **Branch prediction** | `if (x >= 128) sum += x` on random vs sorted data, with a real branch forced | **7.9x slower** on random data | **10.0x slower** |
+| Branch-free code | Same loop, compiler free to optimise | no difference (0.99x): the compiler removed the branch | no difference (1.04x) |
+| SPSC index padding | Queue with padded vs packed head/tail (both with cached indices) | 22.4 vs 23.4 M msgs/s | 23.0 vs 33.2 M msgs/s |
+| Feed → matching pipeline | One thread applying 2M ops vs feed thread → SPSC → matching thread | 11.4 vs 6.6 M ops/s | 18.1 vs 12.9 M ops/s |
+
+What the numbers say:
+- **False sharing is real and large**: two threads writing separate variables on one cache line ran 5–11x slower.
+- **The compiler can make branch prediction irrelevant**: unless a branch is forced, GCC/Clang emit branchless code and data order stops mattering.
+- **The queue layout comparison was inconclusive.** Padding made no consistent difference, and on the laptop the packed version was even faster. Two likely reasons: the cached indices already avoid most cross-core reads in both variants, and the threads are not pinned (the laptop mixes performance and efficiency cores), so the result depends on where the OS schedules them. A clean comparison needs core pinning, which is the next step.
+- **A pipeline only helps when the feed thread has real work.** Here the ops are pre-generated, so the queue hop is pure overhead and the two-thread setup is slower. In a real system the feed thread parses network packets while the matching thread matches.
+
+See [LEARNING.md](LEARNING.md) for the concepts behind each result.
+
 ## Limitations
 
-- **One instrument, one thread.** No symbol routing, no concurrency. That is deliberate, since matching engines usually pin one book to one core, but there is no gateway in front of it yet.
+- **One instrument, one matching thread.** No symbol routing. The SPSC queue lets a feed thread hand orders to the matching thread, but the book itself is single-threaded. That is deliberate, since matching engines usually pin one book to one core, but there is no gateway in front of it yet.
 - **Bounded price range.** Memory is O(maxPrice - minPrice). Fine for a tick-sized equity or futures range, wasteful for an instrument with a huge price span.
 - **Best-level rescan is linear in the tick gap.** Pathological for very sparse books.
 - **No self-trade prevention**, no iceberg / hidden / stop orders, no auction phases.
@@ -151,7 +179,7 @@ For comparison, `BM_MixedFlow/1000000` ran at 8.9 M ops/s on my laptop (Intel i5
 
 ## What I'd do next
 
-1. **Lock-free SPSC gateway queue.** Put a single-producer / single-consumer ring buffer between a network/parsing thread and the matching thread: a power-of-two array with cached head/tail indices on separate cache lines (no false sharing) and acquire/release atomics. Then pin each thread to its own isolated core.
+1. **Pin the pipeline threads.** The SPSC queue is done (see above). Next: pin the feed and matching threads to isolated cores (`pthread_setaffinity_np`, `isolcpus`), add real parsing work to the feed thread, and repeat the padding comparison under those conditions.
 2. **ITCH feed parsing.** Parse NASDAQ TotalView-ITCH 5.0 binary messages (Add, Execute, Cancel, Delete, Replace) straight into book operations, to rebuild a real book from historical data and benchmark on real order flow rather than synthetic flow.
 3. **Kernel bypass.** At this point the book is no longer the bottleneck: the kernel network stack costs microseconds per packet. Kernel bypass (Solarflare/AMD OpenOnload or ef_vi, DPDK, or AF_XDP) reads packets from user space and skips the syscall and copy path. With busy-polling on isolated cores and huge pages, wire-to-book latency can get into single-digit microseconds.
 4. **Bitmap of non-empty levels** per side (one bit per tick, scanned with `std::countr_zero`) to make the best-price search O(1) amortised even for sparse books.
