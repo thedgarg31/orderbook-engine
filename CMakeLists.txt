@@ -41,8 +41,10 @@ if(OB_BUILD_TESTS)
     tests/test_object_pool.cpp
     tests/test_order_id_map.cpp
     tests/test_order_book.cpp
-    tests/test_randomized.cpp)
-  target_link_libraries(unit_tests PRIVATE orderbook GTest::gtest_main)
+    tests/test_randomized.cpp
+    tests/test_spsc_queue.cpp)
+  find_package(Threads REQUIRED)
+  target_link_libraries(unit_tests PRIVATE orderbook GTest::gtest_main Threads::Threads)
   target_compile_options(unit_tests PRIVATE ${OB_WARNINGS})
   include(GoogleTest)
   gtest_discover_tests(unit_tests)
@@ -62,6 +64,11 @@ if(OB_BUILD_BENCHMARKS)
 
   add_executable(bench_orderbook bench/bench_order_book.cpp)
   target_link_libraries(bench_orderbook PRIVATE orderbook benchmark::benchmark)
+
+  find_package(Threads REQUIRED)
+  add_executable(bench_threads bench/bench_threads.cpp)
+  target_link_libraries(bench_threads PRIVATE orderbook Threads::Threads)
+  target_compile_options(bench_threads PRIVATE ${OB_WARNINGS})
 
   add_executable(latency_harness bench/latency_harness.cpp)
   target_link_libraries(latency_harness PRIVATE orderbook)
